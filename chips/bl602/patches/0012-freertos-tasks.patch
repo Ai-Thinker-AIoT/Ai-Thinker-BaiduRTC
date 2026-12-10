@@ -1,0 +1,19 @@
+--- a/components/platform/soc/bl602/freertos_riscv_ram/tasks.c	2026-08-12 10:30:46.384933555 +0800
++++ b/components/platform/soc/bl602/freertos_riscv_ram/tasks.c	2026-08-12 10:30:46.384933555 +0800
+@@ -3333,6 +3333,16 @@
+ 	This function assumes that a check has already been made to ensure that
+ 	pxEventList is not empty. */
+ 	pxUnblockedTCB = listGET_OWNER_OF_HEAD_ENTRY( pxEventList ); /*lint !e9079 void * is used as this macro is used with timers and co-routines too.  Alignment is known to be fine as the type of the pointer stored and retrieved is the same. */
++	if( pxUnblockedTCB == NULL )
++	{
++		/* DIAG-20260807: dump event list state before abort (BLUFI 120s timeout crash) */
++		printf( "[DIAG] xTaskRemoveFromEventList: list=%p cnt=%u idx=%p nxt=%p prv=%p task=%s ra=%p\r\n",
++			( void * ) pxEventList, ( unsigned ) pxEventList->uxNumberOfItems,
++			( void * ) pxEventList->pxIndex, ( void * ) pxEventList->xListEnd.pxNext,
++			( void * ) pxEventList->xListEnd.pxPrevious, pcTaskGetName( NULL ),
++			( void * ) __builtin_return_address( 0 ) );
++		portABORT();
++	}
+ 	configASSERT( pxUnblockedTCB );
+ 	( void ) uxListRemove( &( pxUnblockedTCB->xEventListItem ) );
+ 

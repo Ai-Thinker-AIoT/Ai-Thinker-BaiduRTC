@@ -1,0 +1,31 @@
+# Test build artifacts
+tests/*.o
+tests/test_runner
+core/tests/*.o
+core/tests/test_runner
+
+# Editor / IDE
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+
+# Build outputs
+build_out/
+ota_releases/
+chips/bl616cl/build/build/
+chips/bl616cl/lib/.obj/
+chips/bl616cl/build/flash_prog_cfg.gen.ini
+chips/bl616cl/7014_update/*.bin
+!chips/bl616cl/7014_update/7014_ota_*.bin
+chips/bl616cl/net_ota/*.bin
+
+# Locally installed toolchains and flash tools
+chips/bl602/sdk/toolchain/riscv/Linux
+chips/bl602/sdk/toolchain/riscv/MSYS
+chips/bl602/sdk/tools/flash_tool/

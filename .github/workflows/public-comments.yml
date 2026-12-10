@@ -1,0 +1,13 @@
+name: public-comments
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan public comments
+        run: python3 tools/check_public_comments.py --strict

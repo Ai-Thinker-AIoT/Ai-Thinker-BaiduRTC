@@ -1,0 +1,17 @@
+diff --git a/components/network/lwip/lwip-port/config/lwipopts.h b/components/network/lwip/lwip-port/config/lwipopts.h
+index 15f9157..132a5c0 100644
+--- a/components/network/lwip/lwip-port/config/lwipopts.h
++++ b/components/network/lwip/lwip-port/config/lwipopts.h
+@@ -249,7 +249,11 @@ a lot of data that needs to be copied, this should be set high. */
+ 
+ /* ---------- Statistics options ---------- */
+ #define LWIP_STATS 1
+-#define LWIP_PROVIDE_ERRNO 1
++/* errno 由 C 库提供：本平台使用 newlib，lwip 自带的一套 errno 常量会与 C 库
++ * 的同名常量在同一编译单元内重复定义（应用侧同时使用 printf 与协议栈套接字头时
++ * 产生大量重定义告警）。与另一目标（wifi6 协议栈）的取值口径保持一致。 */
++/* #define LWIP_PROVIDE_ERRNO 1 */
++#define LWIP_ERRNO_STDINCLUDE 1
+ 
+ /* ---------- link callback options ---------- */
+ /* LWIP_NETIF_LINK_CALLBACK==1: Support a callback function from an interface

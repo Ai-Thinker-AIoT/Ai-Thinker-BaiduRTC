@@ -1,0 +1,28 @@
+--- a/components/platform/soc/bl602/bl602/bfl_main.c	2026-08-12 10:30:46.370266895 +0800
++++ b/components/platform/soc/bl602/bl602/bfl_main.c	2026-08-12 10:30:46.370266895 +0800
+@@ -128,9 +128,16 @@
+     *pulTimerTaskStackSize = configTIMER_TASK_STACK_DEPTH;
+ }
+ 
+-void user_vAssertCalled(void) __attribute__ ((weak, alias ("vAssertCalled")));
+-void __attribute__((weak)) vAssertCalled(void)
++void user_vAssertCalled(const char *file, int line) __attribute__ ((weak, alias ("vAssertCalled")));
++void __attribute__((weak)) vAssertCalled(const char *file, int line)
+ {
++    /* DIAG-20260807: dump assert site via raw UART (bypasses sys_log_all_enable) */
++    char buf[128];
++    int i, n = sprintf(buf, "\r\n[DIAG] vAssert: %s:%d task=%s\r\n",
++                       file ? file : "?", line, pcTaskGetName(NULL));
++    for (i = 0; i < n; i++) {
++        bl_uart_data_send(0, (uint8_t)buf[i]);
++    }
+     taskDISABLE_INTERRUPTS();
+     abort();
+ }
+@@ -332,5 +339,6 @@
+     xTaskCreate(aos_loop_proc, (char*)"event_loop", 1024, NULL, 15, &aos_loop_proc_task);
+ 
+     puts("[OS] Starting OS Scheduler...\r\n");
++ //   __asm volatile( "ebreak" );
+     vTaskStartScheduler();
+ }

@@ -1,0 +1,13 @@
+--- a/components/network/ble/blestack/src/common/log.h	2026-08-12 10:30:46.344600239 +0800
++++ b/components/network/ble/blestack/src/common/log.h	2026-08-12 10:30:46.344600239 +0800
+@@ -85,8 +85,8 @@
+ 
+ #if defined(CONFIG_BT_ASSERT)
+ #if defined(BFLB_BLE)
+-extern void user_vAssertCalled(void);
+-#define BT_ASSERT(cond) if( ( cond ) == 0 ) user_vAssertCalled()
++extern void user_vAssertCalled(const char *file, int line);
++#define BT_ASSERT(cond) if( ( cond ) == 0 ) user_vAssertCalled(__FILE__, __LINE__)
+ #else
+ #define BT_ASSERT(cond) if (!(cond)) { \
+ 				BT_ASSERT_PRINT("assert: '" #cond \

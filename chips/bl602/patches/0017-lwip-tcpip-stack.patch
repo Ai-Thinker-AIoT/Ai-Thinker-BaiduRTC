@@ -1,0 +1,13 @@
+--- a/components/network/lwip/lwip-port/config/lwipopts.h
++++ b/components/network/lwip/lwip-port/config/lwipopts.h
+@@ -346,7 +346,9 @@
+ #elif defined(CFG_SDIOWIFI)
+ #define TCPIP_THREAD_STACKSIZE          512
+ #else
+-#define TCPIP_THREAD_STACKSIZE          4000
++/* BL602 的 TCP/IP 任务实测最小剩余 3758 字（原栈 4000 字），峰值仅 242 字；
++ * 取 1024 字后余量 76%。该任务常驻，收窄为启动/联网窗口释放约 12 KB 堆。 */
++#define TCPIP_THREAD_STACKSIZE          1024
+ #endif /* CFG_ETHERNET_ENABLE */
+ #define TCPIP_MBOX_SIZE                 50
+ #define DEFAULT_UDP_RECVMBOX_SIZE       2000

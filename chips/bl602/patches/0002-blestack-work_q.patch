@@ -1,0 +1,16 @@
+--- a/components/network/ble/blestack/src/common/work_q.c	2026-08-12 10:30:46.329933577 +0800
++++ b/components/network/ble/blestack/src/common/work_q.c	2026-08-12 10:30:46.329933577 +0800
+@@ -93,6 +93,13 @@
+ 	if(w->work_q == NULL){
+         return;
+     }
++    /* Fix 20260807: a stale timer (handle overwritten/freed while its
++     * work object was reused, see BLUFI 120s timeout crash) may still
++     * fire and submit the work of a different/reused object. Verify the
++     * timer handle still belongs to this work before submitting. */
++    if(w->timer.timer.hdl != timer){
++        return;
++    }
+ 	
+     /* submit work to workqueue */
+ 	if(!atomic_test_bit(w->work.flags, K_WORK_STATE_PERIODIC)){

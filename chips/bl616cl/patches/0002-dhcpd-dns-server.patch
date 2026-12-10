@@ -1,0 +1,51 @@
+diff --git a/components/net/lwip/lwip/src/apps/dhcpd/dhcp_server_raw.c b/components/net/lwip/lwip/src/apps/dhcpd/dhcp_server_raw.c
+index 7f4a9bc9..4f151567 100644
+--- a/components/net/lwip/lwip/src/apps/dhcpd/dhcp_server_raw.c
++++ b/components/net/lwip/lwip/src/apps/dhcpd/dhcp_server_raw.c
+@@ -12,12 +12,13 @@
+ #include <lwip/netifapi.h>
+ #include <lwip/tcpip.h>
+ 
+-#define DHCPD_MAX_DNS_SERVER_NUM    0
++#define DHCPD_MAX_DNS_SERVER_NUM    1
+ 
++/* 仅在外部显式配置时才走"固定 DNS"分支：此处若给出 "0.0.0.0" 兜底，
++ * 下面的 #ifdef DHCP_DNS_SERVER_IP 将恒为真，打包侧的"未配置则用网关地址"
++ * 分支成为死代码，终端收到的 DNS 恒为 0.0.0.0（无法解析探测域名）。 */
+ #ifdef CONFIG_DHCPD_DNS_SERVER_IP
+ #define DHCP_DNS_SERVER_IP CONFIG_DHCPD_DNS_SERVER_IP
+-#else
+-#define DHCP_DNS_SERVER_IP "0.0.0.0"
+ #endif
+ 
+ /* DHCP server option */
+@@ -937,7 +938,7 @@ dhcp_server_stop(struct netif *netif)
+ static err_t dhcp_server_op_dns_server(void* netif, const ip_addr_t *dnsserver, int reset)
+ {
+     struct dhcp_server *dhcp_server;
+-    int found = 0, free = 0;
++    int found = -1, free = -1;
+ 
+     if (!netif || !dnsserver) {
+         return ERR_VAL;
+@@ -956,17 +957,17 @@ static err_t dhcp_server_op_dns_server(void* netif, const ip_addr_t *dnsserver,
+         if (ip4_addr_cmp(ip_2_ip4(dnsserver), &dhcp_server->dnsserver[i])) {
+             found = i;
+         }
+-        if (!free && ip4_addr_isany(&dhcp_server->dnsserver[i])) {
++        if (free < 0 && ip4_addr_isany(&dhcp_server->dnsserver[i])) {
+             free = i;
+         }
+     }
+ 
+     /* Set */
+-    if (!reset && free) {
++    if (!reset && free >= 0) {
+         ip4_addr_copy(dhcp_server->dnsserver[free], *ip_2_ip4(dnsserver));
+     }
+     /* Reset */
+-    else if (reset && found) {
++    else if (reset && found >= 0) {
+         ip4_addr_set_zero(&dhcp_server->dnsserver[found]);
+     }
+ 

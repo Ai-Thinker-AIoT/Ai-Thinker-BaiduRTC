@@ -1,0 +1,65 @@
+diff --git a/components/wireless/wl80211/include/wl80211.h b/components/wireless/wl80211/include/wl80211.h
+index dfc44677..2a2aa36b 100755
+--- a/components/wireless/wl80211/include/wl80211.h
++++ b/components/wireless/wl80211/include/wl80211.h
+@@ -567,7 +567,9 @@ static inline int wl80211_sta_get_bssid(uint8_t bssid[6])
+     if (!wl80211_sta_is_connected()) {
+         return -1;
+     }
+-    assert(wl80211_glb.last_connect_params != NULL);
++    if (wl80211_glb.last_connect_params == NULL) {
++        return -1;
++    }
+     memcpy(bssid, wl80211_glb.last_connect_params->bssid, 6);
+ 
+     return 0;
+@@ -585,7 +587,9 @@ static inline int wl80211_sta_get_channel(void)
+     if (!wl80211_sta_is_connected()) {
+         return -1;
+     }
+-    assert(wl80211_glb.last_connect_params != NULL);
++    if (wl80211_glb.last_connect_params == NULL) {
++        return -1;
++    }
+ 
+     return wl80211_glb.last_connect_params->channel;
+ }
+@@ -618,7 +622,9 @@ static inline int wl80211_sta_get_ssid(char ssid[33])
+     if (!wl80211_sta_is_connected()) {
+         return -1;
+     }
+-    assert(wl80211_glb.last_connect_params != NULL);
++    if (wl80211_glb.last_connect_params == NULL) {
++        return -1;
++    }
+ 
+     memcpy(ssid, wl80211_glb.last_connect_params->ssid, 33);
+     return 0;
+@@ -636,7 +642,9 @@ static inline int wl80211_sta_get_password(char password[65])
+     if (!wl80211_sta_is_connected()) {
+         return -1;
+     }
+-    assert(wl80211_glb.last_connect_params != NULL);
++    if (wl80211_glb.last_connect_params == NULL) {
++        return -1;
++    }
+ 
+     memcpy(password, wl80211_glb.last_connect_params->password, 65);
+     return 0;
+diff --git a/components/wireless/wl80211/wifi_mgmr.c b/components/wireless/wl80211/wifi_mgmr.c
+index 07f1a744..a39257f6 100644
+--- a/components/wireless/wl80211/wifi_mgmr.c
++++ b/components/wireless/wl80211/wifi_mgmr.c
+@@ -1512,11 +1512,10 @@ int wifi_mgmr_rate_config(const struct wifi_mgmr_rate_config *cfg)
+     }
+ 
+     /* STA mode: apply rate config to the connected AP peer */
+-    if (wl80211_glb.link_up) {
++    if (wl80211_glb.link_up && wl80211_glb.last_connect_params != NULL) {
+         struct mac_addr bssid_addr;
+         int vif_idx = wl80211_mac_vif[WL80211_VIF_STA];
+ 
+-        assert(wl80211_glb.last_connect_params != NULL);
+         memcpy(bssid_addr.array, wl80211_glb.last_connect_params->bssid, sizeof(bssid_addr.array));
+         rate_cfg.sta_idx = _macsw_get_staid(vif_idx, &bssid_addr, false);
+ 

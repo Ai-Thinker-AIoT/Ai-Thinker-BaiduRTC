@@ -1,0 +1,25 @@
+diff --git a/components/utils/coredump/coredump.c b/components/utils/coredump/coredump.c
+--- a/components/utils/coredump/coredump.c
++++ b/components/utils/coredump/coredump.c
+@@ -35,6 +35,13 @@ static void print_build_id_fmt(uint8_t *build_id)
+     printf("\r\n");
+ }
+ 
++/* 平台可提供强符号，在异常打印期间喂硬件看门狗。
++ * 115200 下完整 dump 约 46 s，默认 5 s 看门狗会在打印完成前复位，
++ * 导致崩溃任务栈和片上回溯都拿不到。 */
++__attribute__((weak)) void coredump_wdt_feed(void)
++{
++}
++
+ static void coredump_print_n_k(uintptr_t addr, uintptr_t lma_addr, uint32_t len, const char *desc)
+ {
+     uint32_t printed_len;
+@@ -46,6 +53,7 @@ static void coredump_print_n_k(uintptr_t addr, uintptr_t lma_addr, uint32_t len,
+         }
+         printed_len = seg * COREDUMP_PRINT_SEG_N_K * 1024;
+         coredump_print(addr + printed_len, lma_addr + printed_len, len - printed_len >= COREDUMP_PRINT_SEG_N_K * 1024 ? COREDUMP_PRINT_SEG_N_K * 1024 : len - printed_len, desc);
++        coredump_wdt_feed();
+         if('$' == bflb_uart_getchar(bflb_device_get_by_name("uart0"))) {
+             skip_coredump = 1;
+             return;

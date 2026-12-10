@@ -1,0 +1,46 @@
+diff --git a/components/libc/vprintf.c b/components/libc/vprintf.c
+--- a/components/libc/vprintf.c
++++ b/components/libc/vprintf.c
+@@ -1,14 +1,24 @@
+ #include <stdio.h>
++#include <stdint.h>
+ #include "stdarg.h"
+ 
+ #include "console_output.h"
+ 
++/* 调试输出开关：由应用层定义（控制台 log-enable 命令读写）。
++ * 关闭时控制台保持静默；协议通道由 printf_at 直接调用 console_vsnprintf，
++ * 不经过本函数，因此 AT/MCP 应答不受影响。 */
++extern uint8_t printf_enble;
++
+ #if defined(CONFIG_VSNPRINTF_NANO)
+ int vprintf(const char *fmt, va_list ap)
+ {
+     char print_buf[512];
+     int len;
+ 
++    if (!printf_enble) {
++        return 0;
++    }
++
+     len = vsnprintf(print_buf, sizeof(print_buf), fmt, ap);
+ 
+     len = (len > sizeof(print_buf)) ? sizeof(print_buf) : len;
+@@ -18,11 +28,16 @@
+ }
+ #else
+ extern int console_vsnprintf(const char *fmt, va_list args);
++extern int axk_log_vprintf_colored(const char *fmt, va_list ap);
+ int vprintf(const char *fmt, va_list ap)
+ {
+     int len;
+ 
+-    len = console_vsnprintf(fmt, ap);
++    if (!printf_enble) {
++        return 0;
++    }
++
++    len = axk_log_vprintf_colored(fmt, ap);
+ 
+     return len;
+ }

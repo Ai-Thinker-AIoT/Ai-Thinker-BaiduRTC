@@ -1,0 +1,17 @@
+--- a/components/network/ble/blestack/src/host/conn.c	2026-08-12 10:30:46.351933569 +0800
++++ b/components/network/ble/blestack/src/host/conn.c	2026-08-12 10:30:46.351933569 +0800
+@@ -1577,10 +1577,10 @@
+     k_delayed_work_submit(&conn->update_work, K_NO_WAIT);
+     
+ 	#ifdef BFLB_BLE_PATCH_FREE_ALLOCATED_BUFFER_IN_OS
+-    k_queue_free(&conn->tx_queue._queue);
+-   // k_queue_free(&conn->tx_notify._queue);
+-    conn->tx_queue._queue.hdl = NULL;
+-    //conn->tx_notify._queue.hdl = NULL;
++    /* Fix 20260807: removed k_queue_free(&conn->tx_queue._queue) - the
++     * queue is still used by bt_conn_process_tx / bt_conn_send_cb while
++     * other tasks run; freeing it mid-teardown causes NULL/stale handle
++     * use. conns[] is a static pool, keeping the queue leaks little. */
+     if(conn->update_work.timer.timer.hdl)
+         k_delayed_work_del_timer(&conn->update_work);
+     #endif

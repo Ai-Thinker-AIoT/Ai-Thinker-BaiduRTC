@@ -1,0 +1,4 @@
+# 扫描允许项：只放已确认可公开的第三方署名或协议版本字段。
+xuhongv@yeah.net
+"protocolVersion"
+compile_time:

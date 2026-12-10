@@ -1,0 +1,15 @@
+--- a/components/network/ble/blestack/src/host/smp.c	2026-08-12 10:30:46.362933564 +0800
++++ b/components/network/ble/blestack/src/host/smp.c	2026-08-12 10:30:46.362933564 +0800
+@@ -4442,7 +4442,11 @@
+ 		}
+ 	}
+ 
+-	(void)memset(smp, 0, sizeof(*smp));
++	/* Fix 20260807: removed memset(smp,0) - it zeroes the whole chan
++	 * structure (tx/rx queues, work, timers) while hci_tx_thread may be
++	 * sending on the same chan concurrently -> use-after-free / stale
++	 * work objects. bt_smp_connected re-initialises all fields on the
++	 * next connection (k_delayed_work_init + smp_reset). */
+ }
+ 
+ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,

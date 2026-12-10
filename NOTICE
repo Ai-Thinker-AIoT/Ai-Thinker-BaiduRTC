@@ -1,0 +1,11 @@
+Ai-Thinker-BaiduRTC
+Copyright 2026 Ai-Thinker Technology Co., Ltd.
+
+This project is licensed under the MIT License.
+
+This product includes software developed by:
+- Bouffalo Lab (bouffalo_sdk), licensed under Apache-2.0.
+- Xiph.Org Foundation and contributors (Opus), licensed under BSD-3-Clause.
+- Other third-party components retain their original licenses in their source directories.
+
+Files under lib/<chip>/ are provided for use with this product.

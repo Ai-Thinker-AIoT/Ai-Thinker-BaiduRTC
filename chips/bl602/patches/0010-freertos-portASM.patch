@@ -1,0 +1,18 @@
+--- a/components/platform/soc/bl602/freertos_riscv/portable/GCC/RISC-V/portASM.S	2026-08-12 10:30:46.373933559 +0800
++++ b/components/platform/soc/bl602/freertos_riscv/portable/GCC/RISC-V/portASM.S	2026-08-12 10:30:46.373933559 +0800
+@@ -212,6 +212,15 @@
+ 	j processed_source
+ 
+ handle_synchronous:
++	/* save exception info to RETRAM */
++	csrr t0, mcause
++	csrr t1, mepc
++	csrr t2, mtval
++	li   t3, 0x40010100
++	sw   t0, 48(t3)
++	sw   t1, 52(t3)
++	sw   t2, 56(t3)
++
+ 	addi a1, a1, 4						/* Synchronous so updated exception return address to the instruction after the instruction that generated the exeption. */
+ 	store_x a1, 0( sp )					/* Save updated exception return address. */
+ 

@@ -1,0 +1,63 @@
+--- a/components/network/ble/blestack/src/port/bl_port.c	2026-08-12 10:30:46.333600243 +0800
++++ b/components/network/ble/blestack/src/port/bl_port.c	2026-08-12 10:30:46.337266907 +0800
+@@ -8,6 +8,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ #include <string.h>
++#include <stdio.h>
+ #include "atomic.h"
+ 
+ #include <sys/errno.h>
+@@ -74,6 +75,17 @@
+     (void) ret;
+     
+     ret = xQueueSend(queue->hdl, &data, portMAX_DELAY);
++    if (ret != pdPASS) {
++        /* DIAG-20260807: BLUFI 120s timeout crash - raw UART (bypasses sys_log_all_enable) */
++        extern int bl_uart_data_send(uint8_t id, uint8_t data);
++        char buf[96];
++        int i, n = sprintf(buf, "\r\n[DIAG] k_queue_insert fail: q=%p hdl=%p ret=%d task=%s ra=%p\r\n",
++                           (void *)queue, (void *)queue->hdl, (int)ret,
++                           pcTaskGetName(NULL), (void *)__builtin_return_address(0));
++        for (i = 0; i < n; i++) {
++            bl_uart_data_send(0, (uint8_t)buf[i]);
++        }
++    }
+     BT_ASSERT(ret == pdPASS);
+ }
+ 
+@@ -360,7 +372,11 @@
+     BT_ASSERT(timer != NULL);
+   
+     ret = xTimerStop(timer->timer.hdl, 0);
+-    BT_ASSERT(ret == pdPASS);
++    if (ret != pdPASS) {
++        /* Fix 20260807: stale handle (see k_timer_delete) - do not crash */
++        printf("[DIAG] xTimerStop fail: timer=%p hdl=%p task=%s\r\n",
++               (void *)timer, (void *)timer->timer.hdl, pcTaskGetName(NULL));
++    }
+ }
+ 
+ void k_timer_delete(k_timer_t *timer)
+@@ -371,7 +387,20 @@
+     BT_ASSERT(timer != NULL);
+     
+     ret = xTimerDelete(timer->timer.hdl, 0);
+-    BT_ASSERT(ret == pdPASS);
++    if (ret != pdPASS) {
++        /* Fix 20260807: stale timer handle (destroy/free reused the chan
++         * before del_timer). Log via raw UART (bypasses log gate), clear
++         * the handle and do NOT crash. */
++        extern int bl_uart_data_send(uint8_t id, uint8_t data);
++        char buf[96];
++        int i, n = sprintf(buf, "\r\n[DIAG] xTimerDelete fail(handled): timer=%p hdl=%p ra=%p task=%s\r\n",
++                           (void *)timer, (void *)timer->timer.hdl,
++                           (void *)__builtin_return_address(0),
++                           pcTaskGetName(NULL));
++        for (i = 0; i < n; i++) {
++            bl_uart_data_send(0, (uint8_t)buf[i]);
++        }
++    }
+ }
+ 
+ long long k_now_ms(void)

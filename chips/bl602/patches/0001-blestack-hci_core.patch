@@ -1,0 +1,45 @@
+--- a/components/network/ble/blestack/src/host/hci_core.c	2026-08-12 10:30:46.326266912 +0800
++++ b/components/network/ble/blestack/src/host/hci_core.c	2026-08-12 10:30:46.326266912 +0800
+@@ -6112,6 +6112,25 @@
+     #if defined(CONFIG_BT_CONN)
+     bt_gatt_deinit();
+     #endif
++
++    /* Fix: delete host threads BEFORE their queues.
++     * Old order freed recv_fifo/cmd_tx_queue first, then deleted
++     * hci_tx_thread. On BLUFI 120s-timeout auto-exit the disconnect
++     * leaves a pending LE_CONN_PARAM_REQ event in recv_fifo; while
++     * hci_tx_thread handles it and posts the LE_CONN_PARAM_REQ_REPLY
++     * to cmd_tx_queue, the queue has already been freed ->
++     * xQueueGenericSend(NULL) -> configASSERT -> ecall -> crash.
++     * Single-core: vTaskDelete removes the thread from the scheduler,
++     * so after deleting the threads no code can touch the queues. */
++    ble_controller_deinit();
++    #if (BFLB_BT_CO_THREAD)
++    k_thread_delete(&co_thread_data);
++    #else
++    k_thread_delete(&tx_thread_data);
++    k_thread_delete(&work_q_thread);
++    k_thread_delete(&recv_thread_data);
++    #endif
++
+     //delete queue, not delete hci_cmd_pool.free/hci_rx_pool.free/acl_tx_pool.free which store released buffers.
+     bt_delete_queue(&recv_fifo);
+     bt_delete_queue(&g_work_queue_main.fifo);
+@@ -6162,16 +6181,6 @@
+ 
+     bl_onchiphci_interface_deinit();
+ 
+-    //delete task
+-    ble_controller_deinit();
+-    #if (BFLB_BT_CO_THREAD)
+-    k_thread_delete(&co_thread_data);
+-    #else
+-    k_thread_delete(&tx_thread_data);
+-    k_thread_delete(&work_q_thread);
+-    k_thread_delete(&recv_thread_data);
+-    #endif
+-
+     return 0;
+ }
+ 

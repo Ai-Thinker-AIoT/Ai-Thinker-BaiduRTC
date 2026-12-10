@@ -1,0 +1,101 @@
+diff --git a/components/libc/printf.c b/components/libc/printf.c
+index 703edc5d6..08c11615f 100644
+--- a/components/libc/printf.c
++++ b/components/libc/printf.c
+@@ -9,10 +9,17 @@
+ #undef puts
+ #undef putchar
+ 
++/* 调试输出开关：由应用层定义（控制台 log-enable 命令读写）。
++ * 关闭时控制台保持静默；协议通道由 printf_at 直接调用 console_vsnprintf 输出。 */
++extern uint8_t printf_enble;
++
+ int putchar(int c)
+ {
+     unsigned char ch = (unsigned char)c;
+ 
++    if (!printf_enble) {
++        return c;
++    }
+     return bflb_console_write(&ch, 1) == 1 ? c : EOF;
+ }
+ 
+@@ -20,7 +27,7 @@ int puts(const char *c)
+ {
+     int len;
+ 
+-    if (c == NULL) {
++    if (c == NULL || !printf_enble) {
+         return 0;
+     }
+ 
+@@ -33,7 +40,7 @@ int putstring(const char *c)
+ {
+     int len;
+ 
+-    if (c == NULL) {
++    if (c == NULL || !printf_enble) {
+         return 0;
+     }
+ 
+@@ -49,6 +56,9 @@ int printf(const char *fmt, ...)
+     int len;
+     va_list ap;
+ 
++    if (!printf_enble) {
++        return 0;
++    }
+     va_start(ap, fmt);
+     len = vsnprintf(print_buf, sizeof(print_buf), fmt, ap);
+     va_end(ap);
+@@ -60,13 +70,17 @@ int printf(const char *fmt, ...)
+ }
+ #else
+ extern int console_vsnprintf(const char *fmt, va_list args);
++extern int axk_log_vprintf_colored(const char *fmt, va_list ap);
+ int printf(const char *fmt, ...)
+ {
+     int len;
+     va_list ap;
+ 
++    if (!printf_enble) {
++        return 0;
++    }
+     va_start(ap, fmt);
+-    len = console_vsnprintf(fmt, ap);
++    len = axk_log_vprintf_colored(fmt, ap);
+     va_end(ap);
+ 
+     return len;
+diff --git a/components/wireless/macsw_plat.c b/components/wireless/macsw_plat.c
+index d9391d444..e0baba64e 100644
+--- a/components/wireless/macsw_plat.c
++++ b/components/wireless/macsw_plat.c
+@@ -156,6 +156,13 @@ uint32_t wifi_sys_now_ms(bool isr)
+ void wifi_syslog(int priority, const char *fmt, ...)
+ {
+ #if !defined(CONFIG_MACSW_LOG_NO_PRINT) && !defined(CONFIG_LOG_DISABLE)
++    /* 调试输出开关：由应用层定义（控制台 log-enable 命令读写） */
++    extern uint8_t printf_enble;
++
++    if (!printf_enble) {
++        return;
++    }
++
+     static const struct {
+         const char *level;
+         const char *color_start;
+@@ -168,6 +175,13 @@ void wifi_syslog(int priority, const char *fmt, ...)
+         { "R", "", "" },                  /* 4: Raw - Default */
+     };
+ 
++    /* STA_UNK_DATA 是 MAC 层对“未关联终端残留帧”的逐帧调试输出。配网成功
++     * 关闭热点后，手机可能继续向旧 AP 发送数据，帧本来就会被丢弃；逐帧打印
++     * 会占满控制台并挤占音频任务，产品固件直接屏蔽，帧丢弃逻辑不变。 */
++    if (fmt != NULL && strstr(fmt, "STA_UNK_DATA") != NULL) {
++        return;
++    }
++
+     uint8_t severity;
+ 
+     if (!fmt || priority < 0 || priority > 4) {

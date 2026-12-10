@@ -1,0 +1,67 @@
+# 说明：SDK v2.3.34 起删除了 CONFIG_NEWLIB / CONFIG_NEWLIB_STANDARD 两个开关
+# （原设为 n，即不使用 newlib、用 SDK 自带实现），选项已不存在，故不再列出。
+
+CONFIG_VSNPRINTF_NANO       =n
+CONFIG_VSNPRINTF_FLOAT      =y
+CONFIG_VSNPRINTF_FLOAT_EX   =y
+CONFIG_VSNPRINTF_LONG_LONG  =y
+CONFIG_SCANF_FLOAT          =y
+CONFIG_SCANF_FLOAT_EX       =y
+
+# 内存：HAL 的堆水位接口（xPortGetFreeHeapSize 等，供 stack-hwm/heap 诊断）依赖最小空闲堆跟踪。
+# SDK v2.3.34 起该能力改为可选且默认为 n，此处显式打开以保持原有诊断能力。
+CONFIG_MM_ENABLE_MIN_FREE_TRACKING =y
+
+# 日志等级：最小固件阶段关闭 SDK 分级日志，仅保留 printf
+CONFIG_BFLB_LOG             =n
+
+# 内核：业务层使用 FreeRTOS 任务 / 信号量 / 软件定时器
+CONFIG_FREERTOS             =y
+
+# 网络：业务层经 PAL 使用 lwIP 套接字访问百度 RTC 服务
+CONFIG_LWIP                 =y
+
+# 持久化：配网信息与运行参数使用 EasyFlash（后端为 littlefs）
+CONFIG_LITTLEFS             =y
+CONFIG_BFLB_MTD             =y
+CONFIG_PARTITION            =y
+
+# 加密：WL80211 的 wpa_supplicant 需要 v3 的密钥导出接口；硬件加速按原厂示例打开，
+# AES-CFB 供 Blufi 配网使用
+CONFIG_MBEDTLS              =y
+CONFIG_MBEDTLS_AES_USE_HW   =y
+CONFIG_MBEDTLS_BIGNUM_USE_HW =y
+CONFIG_MBEDTLS_ECC_USE_HW   =y
+CONFIG_MBEDTLS_SHA1_USE_HW  =y
+CONFIG_MBEDTLS_SHA256_USE_HW =y
+CONFIG_MBEDTLS_SHA512_USE_HW =y
+CONFIG_MBEDTLS_CIPHER_MODE_CFB_ENABLED =y
+
+# 音频编解码：复用 SDK 提供的 Opus 解码库
+CONFIG_MULTIMEDIA           =y
+# SDK 附带的 Opus 预编译库使用了本芯片核不支持的扩展指令，改由组件源码编译
+CONFIG_OPUS                 =n
+
+# 无线：Wi-Fi 6 MAC 软件 + WL80211 适配层（厂商给 BL616CL 的推荐路径）
+CONFIG_WIFI6                =y
+CONFIG_MACSW_DEFAULT        =y
+CONFIG_WL80211              =y
+CONFIG_BL_WPA_SUPPLICANT    =y
+CONFIG_WL80211_WRAM_MEM_SIZE_LIMIT =0x4000
+# STA 与 AP 并发时必须使用相差一位的 MAC
+CONFIG_UNSINGLE_MAC_ADDR    =y
+CONFIG_RF                   =y
+# 热点 DHCP 服务端与 FHOST/WL80211 共用 dhcp_server.h
+CONFIG_DHCPD                =y
+
+# 蓝牙：BL616CL 以网页配网为唯一入口，配网不再依赖 BLE
+# 关闭后 SDK 不再链接蓝牙控制器与主机栈，BLUFI 源文件也不编入
+CONFIG_BLUETOOTH            =n
+# 控制器库型号仅在 CONFIG_BLUETOOTH=y 时生效
+# CONFIG_BTBLECONTROLLER_LIB  =m2s1
+
+# 分区表：使用工程自定义布局（media 分区放大到 0xF1000，存放语音模块升级包）
+CONFIG_OVERRIDE_PTFILE      =config/partition_cfg_4M.toml
+
+# 控制台串口：与产品验收端口一致（115200 8N1）
+CONFIG_CONSOLE_UART_BAUDRATE =115200

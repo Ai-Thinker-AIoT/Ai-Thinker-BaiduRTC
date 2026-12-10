@@ -1,0 +1,10 @@
+--- a/components/platform/soc/bl602/freertos_riscv_ram/config/FreeRTOSConfig.h	2026-08-12 10:30:46.381266889 +0800
++++ b/components/platform/soc/bl602/freertos_riscv_ram/config/FreeRTOSConfig.h	2026-08-12 10:30:46.381266889 +0800
+@@ -154,6 +154,7 @@
+ #define INCLUDE_eTaskGetState			1
+ #define INCLUDE_xTimerPendFunctionCall	1
+ #define INCLUDE_uxTaskGetStackHighWaterMark 1
++#define INCLUDE_xSemaphoreGetMutexHolder 1
+ 
+ /* Normal assert() semantics without relying on the provision of an assert.h
+ header file. */

@@ -1,0 +1,40 @@
+diff --git a/components/network/wifi_manager/bl60x_wifi_driver/wifi_mgmr.c b/components/network/wifi_manager/bl60x_wifi_driver/wifi_mgmr.c
+index 6284d4d..87fd33a 100644
+--- a/components/network/wifi_manager/bl60x_wifi_driver/wifi_mgmr.c
++++ b/components/network/wifi_manager/bl60x_wifi_driver/wifi_mgmr.c
+@@ -33,6 +33,7 @@
+ 
+ #include <bl_defs.h>
+ 
++#include <FreeRTOS.h>
+ #include <bl_os_private.h>
+ #define USER_UNUSED(a) ((void)(a))
+ 
+@@ -1634,8 +1635,26 @@ static void _wifi_mgmr_entry(void *pvParameters)
+ 
+ void wifi_mgmr_start_background(wifi_conf_t *conf)
+ {
++    static StackType_t s_wifi_mgmr_stack[768];
++    static StaticTask_t s_wifi_mgmr_tcb;
++    TaskHandle_t handle;
++
+     wifi_mgmr_drv_init(conf);
+-    bl_os_task_create("wifi_mgmr", _wifi_mgmr_entry, 1024 * 3, NULL, mgmr_TASK_PRIORITY, NULL);
++    /* The manager task is created at the boot-time heap peak. A 3 KB heap
++     * stack fails there (BL602 boot free is only ~3.3 KB), while wifiMgmr.ready
++     * is already 1: messages then queue without a consumer and the first full
++     * queue blocks every connect/scan/disconnect caller forever. Use a static
++     * stack so this task no longer competes with the boot heap peak. */
++    handle = xTaskCreateStatic(_wifi_mgmr_entry, "wifi_mgmr",
++                               sizeof(s_wifi_mgmr_stack) / sizeof(s_wifi_mgmr_stack[0]),
++                               NULL, mgmr_TASK_PRIORITY,
++                               s_wifi_mgmr_stack, &s_wifi_mgmr_tcb);
++    if (handle == NULL) {
++        bl_os_printf("[WF] wifi_mgmr task create FAILED (static)\r\n");
++        return;
++    }
++    bl_os_printf("[WF] wifi_mgmr task created (static), free=%u\r\n",
++                 (unsigned)xPortGetFreeHeapSize());
+ }
+ 
+ int wifi_mgmr_init(void)

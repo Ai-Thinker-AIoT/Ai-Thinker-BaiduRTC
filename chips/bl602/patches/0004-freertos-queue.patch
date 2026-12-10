@@ -1,0 +1,28 @@
+--- a/components/platform/soc/bl602/freertos_riscv_ram/queue.c	2026-08-12 10:30:46.340933573 +0800
++++ b/components/platform/soc/bl602/freertos_riscv_ram/queue.c	2026-08-12 10:30:46.340933573 +0800
+@@ -27,6 +27,7 @@
+ 
+ #include <stdlib.h>
+ #include <string.h>
++#include <stdio.h>
+ 
+ /* Defining MPU_WRAPPERS_INCLUDED_FROM_API_FILE prevents task.h from redefining
+ all the API functions to use the MPU wrappers.  That should only be done when
+@@ -755,7 +756,16 @@
+ 	configASSERT( !( ( xCopyPosition == queueOVERWRITE ) && ( pxQueue->uxLength != 1 ) ) );
+ 	#if ( ( INCLUDE_xTaskGetSchedulerState == 1 ) || ( configUSE_TIMERS == 1 ) )
+ 	{
+-		configASSERT( !( ( xTaskGetSchedulerState() == taskSCHEDULER_SUSPENDED ) && ( xTicksToWait != 0 ) ) );
++		if( ( xTaskGetSchedulerState() == taskSCHEDULER_SUSPENDED ) && ( xTicksToWait != 0 ) )
++		{
++			/* DIAG-20260807: dump state before abort (BLUFI 120s timeout crash) */
++			printf( "[DIAG] xQueueGenericSend in suspend: q=%p msg=%u len=%u wrcnt=%u task=%s ra=%p\r\n",
++				( void * ) pxQueue, ( unsigned ) pxQueue->uxMessagesWaiting,
++				( unsigned ) pxQueue->uxLength,
++				( unsigned ) pxQueue->xTasksWaitingToReceive.uxNumberOfItems,
++				pcTaskGetName( NULL ), ( void * ) __builtin_return_address( 0 ) );
++			configASSERT( 0 );
++		}
+ 	}
+ 	#endif
+ 

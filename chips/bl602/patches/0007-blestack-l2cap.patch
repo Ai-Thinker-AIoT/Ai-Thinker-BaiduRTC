@@ -1,0 +1,50 @@
+--- a/components/network/ble/blestack/src/host/l2cap.c	2026-08-12 10:30:46.355600233 +0800
++++ b/components/network/ble/blestack/src/host/l2cap.c	2026-08-12 10:30:46.355600233 +0800
+@@ -248,6 +248,15 @@
+ 
+ 	chan->conn = NULL;
+ 
++    /* Fix 20260807: delete rtx_work timer BEFORE chan->destroy(), the
++     * old order touched chan->rtx_work after the channel memory had been
++     * freed/reused, reading a stale timer handle -> xTimerDelete failed
++     * -> BT_ASSERT crash (BLUFI 120s timeout, work_q_thread). */
++    #ifdef BFLB_BLE_PATCH_FREE_ALLOCATED_BUFFER_IN_OS
++    if(chan->rtx_work.timer.timer.hdl)
++       k_delayed_work_del_timer(&chan->rtx_work);
++    #endif
++
+ destroy:
+ #if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
+ 	/* Reset internal members of common channel */
+@@ -258,11 +267,6 @@
+ 	if (chan->destroy) {
+ 		chan->destroy(chan);
+ 	}
+-
+-    #ifdef BFLB_BLE_PATCH_FREE_ALLOCATED_BUFFER_IN_OS
+-    if(chan->rtx_work.timer.timer.hdl)
+-       k_delayed_work_del_timer(&chan->rtx_work);
+-    #endif
+ }
+ 
+ static void l2cap_rtx_timeout(struct k_work *work)
+@@ -388,6 +392,19 @@
+ 	struct bt_l2cap_chan *chan, *next;
+ 
+ 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&conn->channels, chan, next, node) {
++		/* DIAG-20260807: conn->channels list is corrupted by a stray
++		 * write (211340: garbage chan -> bt_smp_disconnected on bogus
++		 * pointer -> store fault in k_delayed_work_del_timer). Skip
++		 * nodes that are not plausible RAM objects owned by conn. */
++		uintptr_t ch = (uintptr_t)chan;
++		if (ch < 0x42000000u || ch >= 0x42080000u || chan->conn != conn) {
++			extern int bl_uart_data_send(uint8_t id, uint8_t data);
++			char buf[88];
++			int i, n = sprintf(buf, "\r\n[DIAG] bad chan: conn=%p chan=%p next=%p\r\n",
++					   (void *)conn, (void *)chan, (void *)next);
++			for (i = 0; i < n; i++) bl_uart_data_send(0, (uint8_t)buf[i]);
++			continue;
++		}
+ 		bt_l2cap_chan_del(chan);
+ 	}
+ }

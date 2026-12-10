@@ -1,0 +1,3 @@
+[submodule "vendor/bouffalo_sdk"]
+	path = vendor/bouffalo_sdk
+	url = https://github.com/bouffalolab/bouffalo_sdk.git

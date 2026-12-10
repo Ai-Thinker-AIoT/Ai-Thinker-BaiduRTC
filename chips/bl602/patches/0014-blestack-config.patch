@@ -1,0 +1,29 @@
+--- a/components/network/ble/blestack/src/port/include/config.h	2026-08-12 10:30:46.392266885 +0800
++++ b/components/network/ble/blestack/src/port/include/config.h	2026-08-12 10:30:46.395933551 +0800
+@@ -96,7 +96,7 @@
+ #if !defined(CONFIG_BT_CONN)
+ #define CONFIG_BT_HCI_TX_STACK_SIZE  1024
+ #else
+-#define CONFIG_BT_HCI_TX_STACK_SIZE 1536//1024//200
++#define CONFIG_BT_HCI_TX_STACK_SIZE 1024//1536//200
+ #endif
+ #endif
+ 
+@@ -127,7 +127,7 @@
+ #if defined(CONFIG_BT_MESH)
+ #define CONFIG_BT_RX_BUF_COUNT 10
+ #else
+-#define CONFIG_BT_RX_BUF_COUNT 5
++#define CONFIG_BT_RX_BUF_COUNT 3
+ #endif //CONFIG_BT_MESH
+ #endif
+ 
+@@ -401,7 +401,7 @@
+ */
+ #ifndef CONFIG_BT_WORK_QUEUE_STACK_SIZE
+ #ifndef CONFIG_BT_MESH
+-#define CONFIG_BT_WORK_QUEUE_STACK_SIZE 1536//1280//512
++#define CONFIG_BT_WORK_QUEUE_STACK_SIZE 2048
+ #else
+ #if !defined(CONFIG_BT_CONN)
+ #define CONFIG_BT_WORK_QUEUE_STACK_SIZE 1024
