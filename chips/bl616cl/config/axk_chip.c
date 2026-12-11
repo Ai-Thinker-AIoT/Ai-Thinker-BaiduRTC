@@ -16,6 +16,7 @@
 #include "axk_pal/axk_pal_gpio.h"
 #include "axk_rtc_audio.h"
 #include "axk_voic_cfg.h"
+#include "led.h"
 
 /* ABI: 预编译库引用该符号，禁止改名。语音模块串口升级与联网 OTA 下载期间
  * 置 true，连接管理与状态灯据此推迟建连并闪烁。 */
@@ -95,9 +96,6 @@ static const axk_voic_entry_t s_sys_voic_table[] = {
     { factory_fail_opus,
       sizeof(factory_fail_opus) },                                       /* 50: 恢复出厂失败 */
 };
-
-/* 由 led.c 实现：初始化 WO/WS2812 并订阅语音命令事件 */
-void axk_ws2812_init(void);
 
 /**
  * @brief 芯片参考配置初始化：注入系统语音资源表并初始化状态指示灯。

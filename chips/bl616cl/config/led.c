@@ -1,14 +1,17 @@
 /**
  * @file      led.c
- * @brief     BL616CL 参考配置：状态灯 / WS2812 灯链控制实现
+ * @brief     BL616CL 参考配置：WS2812 灯链控制实现
  * @author    Master-Yang
  * @date      2026-09-15
- * @version   1.0.0
+ * @version   1.1.0
  *
  * 状态指示灯接底板网络 SPKLED（M64P GPIO23 / M64L GPIO21）。在
- * AiPi-PalChatV3-IoT 扩展板上该网络是 WS2812 链的数据线，链首像素对应
- * 屏幕上的“灯”。本文件用 WO 外设发送 1 颗像素的数据，只更新链首，
- * 其余 7 颗保持原状态；控制权在 M64 侧时通过串口把灯状态同步给 CH32。
+ * AiPi-PalChatV3-IoT 扩展板上该网络是 8 颗 WS2812 链的数据线。
+ *
+ * WS2812 只能单向写：要更新第 N 颗，必须把 0..N 的数据一起发出去，
+ * N 之后的像素会保持原锁存状态。因此本文件维护一份 8 像素影子状态，
+ * 语音控制某设备时只发到该设备对应像素为止；切到 M64 时 CH32 会先
+ * 用 `led-state <mask>` 把屏幕上的 8 个开关状态同步过来。
  */
 
 #include <stdint.h>
@@ -22,9 +25,13 @@
 #include "axk_voice_cmd.h"
 #include "bflb_mtimer.h"
 #include "bflb_wo.h"
+#include "led.h"
 
 /* SDK console 输出（ABI：定义于 SDK debug.c，勿改名） */
 extern int printf_at(const char *fmt, ...);
+
+#define AXK_LED_COUNT       8
+#define AXK_LED_BITS        (AXK_LED_COUNT * 24)
 
 /* WO 时钟 40 MHz，50 个计数 = 1.25 us = 800 kHz；
  * code0 高 16 拍（0.4 us），code1 高 34 拍（0.85 us）。 */
@@ -39,19 +46,149 @@ static struct bflb_wo_cfg_s s_wo_cfg = {
     .mode = WO_MODE_WRITE,
 };
 
+/* 逻辑设备（屏幕索引） -> WS2812 链上像素序号 */
+static const uint8_t s_dev_to_pixel[AXK_LED_COUNT] =
+{
+    0, 1, 2, 3, 7, 6, 5, 4
+};
+
+/* WS2812 链上像素序号 -> 逻辑设备（上表的反表，正好自反） */
+static const uint8_t s_pixel_to_dev[AXK_LED_COUNT] =
+{
+    0, 1, 2, 3, 7, 6, 5, 4
+};
+
+/* 设备颜色，与 CH32 主界面/灯服务一致 */
+static const uint8_t s_led_rgb[AXK_LED_COUNT][3] =
+{
+    { 8, 0, 0 },    /* 灯 */
+    { 8, 2, 0 },    /* 风扇 */
+    { 8, 6, 0 },    /* 窗帘 */
+    { 0, 8, 2 },    /* 门锁 */
+    { 0, 3, 8 },    /* 电视 */
+    { 8, 0, 2 },    /* 扫地机 */
+    { 5, 0, 8 },    /* 插座 */
+    { 8, 8, 8 },    /* 马桶 */
+};
+
+static const char *const s_tool_names[AXK_LED_COUNT] =
+{
+    "light", "fan", "curtain", "door_lock",
+    "tv", "robot_vacuum", "socket", "toilet"
+};
+
 static struct bflb_device_s *s_wo;
 static int s_led_init_done = 0;
 static SemaphoreHandle_t s_led_lock;
-
-void axk_ws2812_on(void);
-void axk_ws2812_off(void);
+static uint8_t s_pixel_on[AXK_LED_COUNT];
+static uint16_t s_bits[AXK_LED_BITS];
 
 /**
- * @brief 语音命令事件：本机接管灯时驱动 WS2812，并把状态同步给 CH32。
+ * @brief 判断动作是开还是关。
+ *
+ * @param[in]  action  动作名
+ * @param[out] on      1=开，0=关
+ * @return 1=动作可识别，0=不支持
+ */
+static uint8_t led_action_to_state(const char *action, uint8_t *on)
+{
+    if ((strcmp(action, "on") == 0) || (strcmp(action, "open") == 0) ||
+        (strcmp(action, "start") == 0) || (strcmp(action, "seat_open") == 0)) {
+        *on = 1U;
+        return 1;
+    }
+
+    if ((strcmp(action, "off") == 0) || (strcmp(action, "close") == 0) ||
+        (strcmp(action, "stop") == 0) || (strcmp(action, "seat_close") == 0)) {
+        *on = 0U;
+        return 1;
+    }
+
+    return 0;
+}
+
+/**
+ * @brief 工具名 -> 逻辑设备索引。
+ *
+ * @param[in] tool  工具名
+ * @return 0..7；未知返回 -1
+ */
+static int8_t led_tool_to_dev(const char *tool)
+{
+    uint8_t i;
+
+    for (i = 0; i < AXK_LED_COUNT; i++) {
+        if (strcmp(tool, s_tool_names[i]) == 0) {
+            return (int8_t)i;
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * @brief 发送 0..last_pixel 的 WS2812 数据，后面的像素保持不变。
+ *
+ * @param[in] last_pixel  最后一颗要更新的链上像素序号
+ */
+static void led_send_prefix(uint8_t last_pixel)
+{
+    uint16_t bit = (uint16_t)(1U << (AXK_HW_PIN_LED_STATUS % 16));
+    uint16_t n = 0;
+    uint8_t p;
+    uint8_t j;
+
+    for (p = 0; p <= last_pixel; p++) {
+        uint8_t dev = s_pixel_to_dev[p];
+        uint32_t rgb = 0;
+
+        if (s_pixel_on[p]) {
+            rgb = ((uint32_t)s_led_rgb[dev][0] << 16) |
+                  ((uint32_t)s_led_rgb[dev][1] << 8) |
+                  (uint32_t)s_led_rgb[dev][2];
+        }
+
+        /* WS2812 字节序为 G、R、B */
+        for (j = 0; j < 8; j++) {
+            s_bits[n++] = ((rgb >> (15 - j)) & 1U) ? bit : 0U;
+        }
+        for (j = 0; j < 8; j++) {
+            s_bits[n++] = ((rgb >> (23 - j)) & 1U) ? bit : 0U;
+        }
+        for (j = 0; j < 8; j++) {
+            s_bits[n++] = ((rgb >> (7 - j)) & 1U) ? bit : 0U;
+        }
+    }
+
+    (void)bflb_wo_push_fifo(s_wo, s_bits, n);
+    bflb_mtimer_delay_us(400);
+}
+
+/**
+ * @brief 把设备状态同步给 CH32；只在 M64 本地路径（mcp-mode 0）时上报。
+ *
+ * @param[in] dev  逻辑设备索引
+ * @param[in] on   1=开，0=关
+ */
+static void led_notify(uint8_t dev, uint8_t on)
+{
+    if (axk_voice_path_get() != AXK_VOICE_PATH_LOCAL) {
+        return;
+    }
+
+    printf_at("{\"role\":\"AI board\",\"msgType\":\"device_status\","
+              "\"tools\":\"%s\",\"data\":\"%s\"}\r\n",
+              s_tool_names[dev], on ? "on" : "off");
+}
+
+/**
+ * @brief 语音命令事件：本机接管时驱动对应 WS2812 像素并同步 CH32。
  */
 static void led_voice_evt_cb(axk_event_id_t id, const void *payload, void *arg)
 {
     const axk_event_voice_cmd_t *e = (const axk_event_voice_cmd_t *)payload;
+    uint8_t on;
+    int8_t dev;
 
     (void)id;
     (void)arg;
@@ -59,15 +196,16 @@ static void led_voice_evt_cb(axk_event_id_t id, const void *payload, void *arg)
     if (e == NULL || e->tool == NULL || e->action == NULL) {
         return;
     }
-    if (strcmp(e->tool, "light") != 0) {
+
+    dev = led_tool_to_dev(e->tool);
+    if (dev < 0) {
+        return;
+    }
+    if (!led_action_to_state(e->action, &on)) {
         return;
     }
 
-    if (strcmp(e->action, "on") == 0) {
-        axk_ws2812_on();
-    } else if (strcmp(e->action, "off") == 0) {
-        axk_ws2812_off();
-    }
+    axk_led_set_device((uint8_t)dev, on);
 }
 
 /**
@@ -92,87 +230,79 @@ void axk_ws2812_init(void)
 }
 
 /**
- * @brief 发送链首 1 颗像素的 RGB 数据。
+ * @brief 设置一个设备的开关，更新到灯链并上报 CH32。
  *
- * WS2812 链只收到前 24 bit，链首更新后其余像素保持原锁存状态。
- *
- * @param[in] r  红色分量
- * @param[in] g  绿色分量
- * @param[in] b  蓝色分量
+ * @param[in] dev  逻辑设备索引 0..7
+ * @param[in] on   1=开，0=关
  */
-static void ws2812_send_lamp(uint8_t r, uint8_t g, uint8_t b)
+void axk_led_set_device(uint8_t dev, uint8_t on)
 {
-    uint16_t data[24];
-    uint32_t rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-    uint16_t bit = (uint16_t)(1U << (AXK_HW_PIN_LED_STATUS % 16));
-    uint8_t j;
-
-    /* WS2812 字节序为 G、R、B */
-    for (j = 0; j < 8; j++) {
-        data[j] = ((rgb >> (15 - j)) & 1U) ? bit : 0U;
-        data[j + 8] = ((rgb >> (23 - j)) & 1U) ? bit : 0U;
-        data[j + 16] = ((rgb >> (7 - j)) & 1U) ? bit : 0U;
-    }
-
-    (void)bflb_wo_push_fifo(s_wo, data, 24U);
-    bflb_mtimer_delay_us(100);
-}
-
-/**
- * @brief 把灯状态同步给 CH32；只在 M64 本地路径（mcp-mode 0）时上报。
- *
- * CH32 无法从 WS2812 数据线反读灯状态，必须由控制方主动上报。
- *
- * @param[in] on  1=开，0=关
- */
-static void ws2812_notify(uint8_t on)
-{
-    if (axk_voice_path_get() != AXK_VOICE_PATH_LOCAL) {
+    if (dev >= AXK_LED_COUNT) {
         return;
     }
 
-    printf_at("{\"role\":\"AI board\",\"msgType\":\"light_status\","
-              "\"data\":\"%s\"}\r\n", on ? "on" : "off");
+    axk_ws2812_init();
+    if (s_wo == NULL) {
+        return;
+    }
+
+    if (s_led_lock != NULL) {
+        (void)xSemaphoreTake(s_led_lock, portMAX_DELAY);
+    }
+
+    bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
+    s_pixel_on[s_dev_to_pixel[dev]] = on ? 1U : 0U;
+    led_send_prefix(s_dev_to_pixel[dev]);
+    led_notify(dev, on ? 1U : 0U);
+
+    if (s_led_lock != NULL) {
+        (void)xSemaphoreGive(s_led_lock);
+    }
 }
 
 /**
- * @brief 点亮链首“灯”像素（红色，与 CH32 主界面灯色一致）。
+ * @brief 用 8 位掩码初始化影子状态（CH32 切到 M64 时下发）。
+ *
+ * @param[in] mask  bit0..bit7 对应 灯/风扇/窗帘/门锁/电视/扫地机/插座/马桶
+ */
+void axk_led_set_mask(uint8_t mask)
+{
+    uint8_t dev;
+
+    axk_ws2812_init();
+    if (s_wo == NULL) {
+        return;
+    }
+
+    if (s_led_lock != NULL) {
+        (void)xSemaphoreTake(s_led_lock, portMAX_DELAY);
+    }
+
+    for (dev = 0; dev < AXK_LED_COUNT; dev++) {
+        s_pixel_on[s_dev_to_pixel[dev]] = ((mask >> dev) & 1U) ? 1U : 0U;
+    }
+
+    /* 整链重发一次，保证物理灯与屏幕状态一致 */
+    bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
+    led_send_prefix(AXK_LED_COUNT - 1U);
+
+    if (s_led_lock != NULL) {
+        (void)xSemaphoreGive(s_led_lock);
+    }
+}
+
+/**
+ * @brief 点亮“灯”（兼容旧接口）。
  */
 void axk_ws2812_on(void)
 {
-    axk_ws2812_init();
-    if (s_wo == NULL) {
-        return;
-    }
-
-    if (s_led_lock != NULL) {
-        (void)xSemaphoreTake(s_led_lock, portMAX_DELAY);
-    }
-    bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
-    ws2812_send_lamp(8, 0, 0);
-    ws2812_notify(1);
-    if (s_led_lock != NULL) {
-        (void)xSemaphoreGive(s_led_lock);
-    }
+    axk_led_set_device(0U, 1U);
 }
 
 /**
- * @brief 熄灭链首“灯”像素。
+ * @brief 熄灭“灯”（兼容旧接口）。
  */
 void axk_ws2812_off(void)
 {
-    axk_ws2812_init();
-    if (s_wo == NULL) {
-        return;
-    }
-
-    if (s_led_lock != NULL) {
-        (void)xSemaphoreTake(s_led_lock, portMAX_DELAY);
-    }
-    bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
-    ws2812_send_lamp(0, 0, 0);
-    ws2812_notify(0);
-    if (s_led_lock != NULL) {
-        (void)xSemaphoreGive(s_led_lock);
-    }
+    axk_led_set_device(0U, 0U);
 }

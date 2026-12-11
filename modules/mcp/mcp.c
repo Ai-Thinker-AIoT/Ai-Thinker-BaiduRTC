@@ -30,6 +30,7 @@
 #include "axk_module.h"
 #include "axk_event.h"
 #include "mcp.h"
+#include "led.h"
 
 /* SDK console 输出（ABI：定义于 SDK debug.c，勿改名） */
 extern int printf_at(const char *fmt, ...);
@@ -251,10 +252,47 @@ static void mcp_cli_responsive(char *buf, int len, int argc, char **argv)
     cJSON_Delete(root);
 }
 
-/* MCU 输入侧命令：工具注册与执行应答（与 AI→MCU 输出共用串口控制台） */
+/**
+ * @brief led-state：CH32 切到 M64 时同步 8 个设备的开关掩码。
+ *
+ * 入参格式：led-state <hex>，bit0..bit7 对应灯/风扇/窗帘/门锁/电视/扫地机/插座/马桶。
+ */
+static void mcp_cli_led_state(char *buf, int len, int argc, char **argv)
+{
+    uint8_t mask = 0;
+    const char *s;
+
+    (void)buf;
+    (void)len;
+
+    if (argc >= 2 && argv[1] != NULL) {
+        s = argv[1];
+        while (*s != '\0') {
+            uint8_t v;
+
+            if (*s >= '0' && *s <= '9') {
+                v = (uint8_t)(*s - '0');
+            } else if (*s >= 'a' && *s <= 'f') {
+                v = (uint8_t)(*s - 'a' + 10);
+            } else if (*s >= 'A' && *s <= 'F') {
+                v = (uint8_t)(*s - 'A' + 10);
+            } else {
+                break;
+            }
+            mask = (uint8_t)((mask << 4) | v);
+            s++;
+        }
+    }
+
+    axk_led_set_mask(mask);
+    printf("[LED] state mask=0x%02X\r\n", mask);
+}
+
+/* MCU 输入侧命令：工具注册、执行应答、灯状态同步（与 AI→MCU 输出共用串口控制台） */
 static const struct cli_command s_mcp_cmds[] = {
     {"mcp-tool", "uart mcp tool registration", mcp_cli_tool},
     {"mcp-responsive", "uart mcp execution response", mcp_cli_responsive},
+    {"led-state", "led state mask from CH32", mcp_cli_led_state},
 };
 
 /**
