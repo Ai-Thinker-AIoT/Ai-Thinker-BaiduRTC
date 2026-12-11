@@ -19,6 +19,7 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <FreeRTOS.h>
@@ -253,13 +254,15 @@ static void mcp_cli_responsive(char *buf, int len, int argc, char **argv)
 }
 
 /**
- * @brief led-state：CH32 切到 M64 时同步 8 个设备的开关掩码。
+ * @brief led-state：CH32 切到 M64 时同步 8 个设备的开关掩码和亮度。
  *
- * 入参格式：led-state <hex>，bit0..bit7 对应灯/风扇/窗帘/门锁/电视/扫地机/插座/马桶。
+ * 入参格式：led-state <hex> [level]，bit0..bit7 对应灯/风扇/窗帘/门锁/电视/扫地机/插座/马桶；
+ * level 0..16，缺省 8。
  */
 static void mcp_cli_led_state(char *buf, int len, int argc, char **argv)
 {
     uint8_t mask = 0;
+    uint8_t level = 8;
     const char *s;
 
     (void)buf;
@@ -284,8 +287,19 @@ static void mcp_cli_led_state(char *buf, int len, int argc, char **argv)
         }
     }
 
-    axk_led_set_mask(mask);
-    printf("[LED] state mask=0x%02X\r\n", mask);
+    if (argc >= 3 && argv[2] != NULL) {
+        int v = atoi(argv[2]);
+        if (v < 0) {
+            v = 0;
+        }
+        if (v > 16) {
+            v = 16;
+        }
+        level = (uint8_t)v;
+    }
+
+    axk_led_set_mask(mask, level);
+    printf("[LED] state mask=0x%02X level=%u\r\n", mask, level);
 }
 
 /* MCU 输入侧命令：工具注册、执行应答、灯状态同步（与 AI→MCU 输出共用串口控制台） */

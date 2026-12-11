@@ -14,7 +14,7 @@
 void axk_ws2812_init(void);
 void axk_ws2812_on(void);
 void axk_ws2812_off(void);
-void axk_led_set_device(uint8_t dev, uint8_t on);
-void axk_led_set_mask(uint8_t mask);
+uint8_t axk_led_set_device(uint8_t dev, uint8_t on);
+void axk_led_set_mask(uint8_t mask, uint8_t level);
 
 #endif /* __AXK_LED_H */

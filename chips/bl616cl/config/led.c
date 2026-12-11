@@ -82,6 +82,7 @@ static struct bflb_device_s *s_wo;
 static int s_led_init_done = 0;
 static SemaphoreHandle_t s_led_lock;
 static uint8_t s_pixel_on[AXK_LED_COUNT];
+static uint8_t s_level = 8;     /* 0..16，与 CH32 的 RGB 亮度设置一致 */
 static uint16_t s_bits[AXK_LED_BITS];
 
 /**
@@ -144,9 +145,11 @@ static void led_send_prefix(uint8_t last_pixel)
         uint32_t rgb = 0;
 
         if (s_pixel_on[p]) {
-            rgb = ((uint32_t)s_led_rgb[dev][0] << 16) |
-                  ((uint32_t)s_led_rgb[dev][1] << 8) |
-                  (uint32_t)s_led_rgb[dev][2];
+            uint8_t r = (uint8_t)(((uint16_t)s_led_rgb[dev][0] * s_level) / 16U);
+            uint8_t g = (uint8_t)(((uint16_t)s_led_rgb[dev][1] * s_level) / 16U);
+            uint8_t b = (uint8_t)(((uint16_t)s_led_rgb[dev][2] * s_level) / 16U);
+
+            rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
         }
 
         /* WS2812 字节序为 G、R、B */
@@ -227,8 +230,9 @@ static void led_voice_evt_cb(axk_event_id_t id, const void *payload, void *arg)
         return;
     }
 
-    axk_led_set_device((uint8_t)dev, on);
-    led_beep_feedback();
+    if (axk_led_set_device((uint8_t)dev, on)) {
+        led_beep_feedback();
+    }
 }
 
 /**
@@ -260,37 +264,48 @@ void axk_ws2812_init(void)
  * @param[in] dev  逻辑设备索引 0..7
  * @param[in] on   1=开，0=关
  */
-void axk_led_set_device(uint8_t dev, uint8_t on)
+uint8_t axk_led_set_device(uint8_t dev, uint8_t on)
 {
+    uint8_t pixel;
+    uint8_t changed;
+
     if (dev >= AXK_LED_COUNT) {
-        return;
+        return 0;
     }
 
     axk_ws2812_init();
     if (s_wo == NULL) {
-        return;
+        return 0;
     }
 
     if (s_led_lock != NULL) {
         (void)xSemaphoreTake(s_led_lock, portMAX_DELAY);
     }
 
-    bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
-    s_pixel_on[s_dev_to_pixel[dev]] = on ? 1U : 0U;
-    led_send_prefix(s_dev_to_pixel[dev]);
-    led_notify(dev, on ? 1U : 0U);
+    pixel = s_dev_to_pixel[dev];
+    changed = (s_pixel_on[pixel] != (on ? 1U : 0U)) ? 1U : 0U;
+
+    if (changed) {
+        bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
+        s_pixel_on[pixel] = on ? 1U : 0U;
+        led_send_prefix(pixel);
+        led_notify(dev, on ? 1U : 0U);
+    }
 
     if (s_led_lock != NULL) {
         (void)xSemaphoreGive(s_led_lock);
     }
+
+    return changed;
 }
 
 /**
- * @brief 用 8 位掩码初始化影子状态（CH32 切到 M64 时下发）。
+ * @brief 用 8 位掩码和亮度初始化影子状态（CH32 切到 M64 时下发）。
  *
- * @param[in] mask  bit0..bit7 对应 灯/风扇/窗帘/门锁/电视/扫地机/插座/马桶
+ * @param[in] mask   bit0..bit7 对应 灯/风扇/窗帘/门锁/电视/扫地机/插座/马桶
+ * @param[in] level  亮度 0..16，按 level/16 缩放颜色
  */
-void axk_led_set_mask(uint8_t mask)
+void axk_led_set_mask(uint8_t mask, uint8_t level)
 {
     uint8_t dev;
 
@@ -302,6 +317,8 @@ void axk_led_set_mask(uint8_t mask)
     if (s_led_lock != NULL) {
         (void)xSemaphoreTake(s_led_lock, portMAX_DELAY);
     }
+
+    s_level = (level > 16U) ? 16U : level;
 
     for (dev = 0; dev < AXK_LED_COUNT; dev++) {
         s_pixel_on[s_dev_to_pixel[dev]] = ((mask >> dev) & 1U) ? 1U : 0U;
