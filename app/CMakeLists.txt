@@ -8,6 +8,7 @@ sdk_generate_library(axk_app)
 sdk_add_include_directories(.)
 sdk_add_include_directories(common)
 sdk_add_include_directories(hal/api)
+sdk_add_include_directories(sensors)
 sdk_add_include_directories(rtc)
 sdk_add_include_directories(provisioning)
 sdk_add_include_directories(provisioning/webprov)
@@ -19,6 +20,7 @@ sdk_library_add_sources(
     common/axk_module.c
     common/kv.c
     common/ringbuff.c
+    sensors/axk_sensor_cache.c
 )
 
 sdk_library_add_sources(

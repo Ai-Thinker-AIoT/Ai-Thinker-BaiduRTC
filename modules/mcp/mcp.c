@@ -32,6 +32,7 @@
 #include "axk_event.h"
 #include "mcp.h"
 #include "led.h"
+#include "axk_sensor_cache.h"
 
 /* SDK console 输出（ABI：定义于 SDK debug.c，勿改名） */
 extern int printf_at(const char *fmt, ...);
@@ -302,11 +303,38 @@ static void mcp_cli_led_state(char *buf, int len, int argc, char **argv)
     printf("[LED] state mask=0x%02X level=%u\r\n", mask, level);
 }
 
-/* MCU 输入侧命令：工具注册、执行应答、灯状态同步（与 AI→MCU 输出共用串口控制台） */
+/**
+ * @brief sht30：CH32 上报的最新温湿度（temp_x10 / rh_x10）。
+ */
+static void mcp_cli_sht30(char *buf, int len, int argc, char **argv)
+{
+    (void)buf;
+    (void)len;
+
+    if (argc >= 3 && argv[1] != NULL && argv[2] != NULL) {
+        axk_sensor_cache_set((int16_t)atoi(argv[1]), (uint16_t)atoi(argv[2]));
+    }
+}
+
+/**
+ * @brief sht30-clear：切到 CH32 模式时清除旧的 M64 侧缓存。
+ */
+static void mcp_cli_sht30_clear(char *buf, int len, int argc, char **argv)
+{
+    (void)buf;
+    (void)len;
+    (void)argc;
+    (void)argv;
+    axk_sensor_cache_clear();
+}
+
+/* MCU 输入侧命令：工具注册、执行应答、灯状态、温湿度同步（与 AI→MCU 输出共用串口控制台） */
 static const struct cli_command s_mcp_cmds[] = {
     {"mcp-tool", "uart mcp tool registration", mcp_cli_tool},
     {"mcp-responsive", "uart mcp execution response", mcp_cli_responsive},
     {"led-state", "led state mask from CH32", mcp_cli_led_state},
+    {"sht30", "sht30 <temp_x10> <rh_x10>", mcp_cli_sht30},
+    {"sht30-clear", "clear sht30 cache", mcp_cli_sht30_clear},
 };
 
 /**

@@ -10,4 +10,5 @@ sdk_add_include_directories(.)
 sdk_library_add_sources(
     axk_chip.c
     led.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../app/sensors/axk_sht30.c
 )

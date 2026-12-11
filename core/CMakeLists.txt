@@ -8,6 +8,7 @@ sdk_generate_library(core)
 sdk_add_include_directories(api)
 sdk_add_include_directories(pal/api)
 sdk_add_include_directories(internal)
+sdk_add_include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../app/sensors)
 
 sdk_library_add_sources(
     src/axk_at_ringbuff.c

@@ -31,6 +31,10 @@
 #include "axk_rtc_volume.h"
 #include "axk_websocket_client.h"
 #include "axk_voice_cmd.h"
+#include "axk_sensor_cache.h"
+#if defined(BL616CL)
+#include "axk_sht30.h"
+#endif
 
 
 /* --- 平台相关外部变量声明（来自 axk_rtc_hw.h）--- */
@@ -541,6 +545,118 @@ static void axk_fc_publish_local(const char *json, size_t len)
     cJSON_Delete(root);
 }
 
+/**
+ * @brief 取当前温湿度：本地路径读 M64 的 SHT30，MCP 路径用 CH32 缓存。
+ */
+static int axk_client_get_sht30(int16_t *temp_x10, uint16_t *rh_x10)
+{
+#if defined(BL616CL)
+    if (axk_voice_path_get() == AXK_VOICE_PATH_LOCAL) {
+        float t;
+        float h;
+
+        if (axk_sht30_read(&t, &h) != 0) {
+            return 0;
+        }
+
+        *temp_x10 = (int16_t)((t >= 0.0f) ? (t * 10.0f + 0.5f)
+                                          : (t * 10.0f - 0.5f));
+        *rh_x10 = (uint16_t)(h * 10.0f + 0.5f);
+        return 1;
+    }
+
+    return axk_sensor_cache_get(temp_x10, rh_x10);
+#else
+    (void)temp_x10;
+    (void)rh_x10;
+    return 0;
+#endif
+}
+
+/**
+ * @brief 处理在线 Function Call get_sht30，立即回 TTS 和 [F]: 结果。
+ *
+ * @return 1 = 是 get_sht30 并已处理；0 = 其他功能
+ */
+static int axk_client_try_reply_sht30(const char *json, size_t len)
+{
+    cJSON *root;
+    cJSON *inner = NULL;
+    cJSON *fn = NULL;
+    cJSON *sid_json;
+    char sid[40] = {0};
+    char tstr[16];
+    char hstr[16];
+    char tts[96];
+    char result[192];
+    int16_t temp_x10 = 0;
+    uint16_t rh_x10 = 0;
+    int ok;
+    int t_abs;
+
+    (void)len;
+
+    root = cJSON_Parse(json);
+    if (root == NULL) {
+        return 0;
+    }
+
+    sid_json = cJSON_GetObjectItem(root, "session_id");
+    if (sid_json != NULL && sid_json->valuestring != NULL) {
+        strncpy(sid, sid_json->valuestring, sizeof(sid) - 1);
+    }
+
+    fn = cJSON_GetObjectItem(root, "function_name");
+    if (fn == NULL) {
+        cJSON *content = cJSON_GetObjectItem(root, "content");
+
+        if (content != NULL && content->valuestring != NULL) {
+            inner = cJSON_Parse(content->valuestring);
+            if (inner != NULL) {
+                fn = cJSON_GetObjectItem(inner, "function_name");
+            }
+        }
+    }
+
+    if (fn == NULL || fn->valuestring == NULL ||
+        strcmp(fn->valuestring, "get_sht30") != 0) {
+        if (inner != NULL) {
+            cJSON_Delete(inner);
+        }
+        cJSON_Delete(root);
+        return 0;
+    }
+
+    ok = axk_client_get_sht30(&temp_x10, &rh_x10);
+    if (ok) {
+        t_abs = (temp_x10 < 0) ? -temp_x10 : temp_x10;
+        snprintf(tstr, sizeof(tstr), "%s%d.%d", (temp_x10 < 0) ? "-" : "",
+                 t_abs / 10, t_abs % 10);
+        snprintf(hstr, sizeof(hstr), "%d.%d", rh_x10 / 10, rh_x10 % 10);
+        snprintf(tts, sizeof(tts), "[TTS]:当前温度%s度，湿度%s%%", tstr, hstr);
+        snprintf(result, sizeof(result),
+                 "[F]:{\"session_id\":\"%s\",\"result\":\"ok\","
+                 "\"message\":\"当前温度%s度，湿度%s%%\"}",
+                 sid, tstr, hstr);
+    } else {
+        snprintf(tts, sizeof(tts), "[TTS]:温湿度数据暂时不可用");
+        snprintf(result, sizeof(result),
+                 "[F]:{\"session_id\":\"%s\",\"result\":\"error\","
+                 "\"message\":\"温湿度数据暂时不可用\"}", sid);
+    }
+
+    (void)axk_client_ws_write_try(tts, strlen(tts), false);
+    (void)axk_client_ws_write_try(result, strlen(result), false);
+    printf("[BAIDU-RTC] [F]: get_sht30 ok=%d t=%d rh=%d\r\n",
+           ok, (int)temp_x10, (int)rh_x10);
+
+    if (inner != NULL) {
+        cJSON_Delete(inner);
+    }
+    cJSON_Delete(root);
+    return 1;
+}
+
 static void axk_client_onopen_static(void *websocket) {
     axk_websocket_client_t *client = (axk_websocket_client_t *)websocket;
     printf("[BAIDU-RTC] WS open, fd=%d\r\n", client->fd);
@@ -912,6 +1028,12 @@ static void axk_client_onmessage_static(void *websocket, axk_ws_message_t *messa
                 /* 本地路径补发统一动作：预编译命令层在本地只更新状态/回执，
                  * 不会发 mcp_set，需要这里驱动 M64 灯链并同步 CH32。 */
                 axk_fc_publish_local(json_start, (size_t)json_len);
+
+                /* 温湿度查询：本地读 M64 SHT30，CH32 模式用 CH32 上报的缓存 */
+                if (axk_client_try_reply_sht30(json_start, (size_t)json_len)) {
+                    printf("[BAIDU-RTC] [F]: handled get_sht30\r\n");
+                    break;
+                }
 
                 /* 统一命令层优先：应用注册的回调自行解析并回执。
                  * 返回 true 表示已处理，跳过内置 adjust_volume/灯光分支。 */
