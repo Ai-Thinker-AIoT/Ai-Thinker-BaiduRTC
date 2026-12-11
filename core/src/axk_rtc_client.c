@@ -407,6 +407,140 @@ void axk_client_disconnect(void) {
  *===========================================================================*/
 
 // WebSocket open 回调。
+/**
+ * @brief 从 [F] 的 parameter_list（对象或数组）中取字符串参数。
+ */
+static const char *axk_fc_param_string(const cJSON *params, const char *key)
+{
+    if (params == NULL) {
+        return NULL;
+    }
+
+    if (params->type == cJSON_Object) {
+        cJSON *v = cJSON_GetObjectItem((cJSON *)params, key);
+        return (v != NULL && v->valuestring != NULL) ? v->valuestring : NULL;
+    }
+
+    if (params->type == cJSON_Array) {
+        const cJSON *item;
+
+        for (item = params->child; item != NULL; item = item->next) {
+            if (item->child != NULL && item->child->string != NULL &&
+                strcmp(item->child->string, key) == 0 &&
+                item->child->valuestring != NULL) {
+                return item->child->valuestring;
+            }
+
+            /* 兼容 [{"key":"device","value":"fan"}] / [{"name":...}] */
+            if (item->child != NULL && item->child->string != NULL &&
+                item->child->valuestring != NULL &&
+                (strcmp(item->child->string, "key") == 0 ||
+                 strcmp(item->child->string, "name") == 0) &&
+                strcmp(item->child->valuestring, key) == 0) {
+                cJSON *v = cJSON_GetObjectItem((cJSON *)item, "value");
+                return (v != NULL && v->valuestring != NULL) ? v->valuestring : NULL;
+            }
+        }
+    }
+
+    return NULL;
+}
+
+/**
+ * @brief 在线 [F] 动作在本机路径下的补发入口。
+ *
+ * 预编译的统一命令层在 MCP 路径会发 mcp_set；在本地路径只更新状态和回执，
+ * 不会驱动灯链。这里在回调前补发一次统一动作，让 M64 本地灯链和 CH32
+ * 屏幕都能收到；MCP 路径下通用设备交给命令层，避免重复。
+ */
+static void axk_fc_publish_local(const char *json, size_t len)
+{
+    static const char *const tools[] = {
+        "light", "fan", "curtain", "door_lock",
+        "tv", "robot_vacuum", "socket", "toilet"
+    };
+    cJSON *root;
+    cJSON *inner = NULL;
+    cJSON *fn = NULL;
+    cJSON *params = NULL;
+    const char *tool = NULL;
+    const char *action = NULL;
+    uint8_t cmd_id = 0;
+    uint8_t is_light = 0;
+    uint8_t supported = 0;
+    uint8_t i;
+
+    (void)len;
+
+    root = cJSON_Parse(json);
+    if (root == NULL) {
+        return;
+    }
+
+    fn = cJSON_GetObjectItem(root, "function_name");
+    params = cJSON_GetObjectItem(root, "parameter_list");
+    if (params == NULL) {
+        params = cJSON_GetObjectItem(root, "arguments");
+    }
+
+    if (fn == NULL) {
+        cJSON *content = cJSON_GetObjectItem(root, "content");
+
+        if (content != NULL && content->valuestring != NULL) {
+            inner = cJSON_Parse(content->valuestring);
+            if (inner != NULL) {
+                fn = cJSON_GetObjectItem(inner, "function_name");
+                if (params == NULL) {
+                    params = cJSON_GetObjectItem(inner, "parameter_list");
+                }
+                if (params == NULL) {
+                    params = cJSON_GetObjectItem(inner, "arguments");
+                }
+            }
+        }
+    }
+
+    if (fn != NULL && fn->valuestring != NULL) {
+        if (strcmp(fn->valuestring, "turn_on_light") == 0) {
+            tool = "light";
+            action = "on";
+            cmd_id = 2;
+            is_light = 1;
+        } else if (strcmp(fn->valuestring, "turn_off_light") == 0) {
+            tool = "light";
+            action = "off";
+            cmd_id = 3;
+            is_light = 1;
+        }
+    }
+
+    if (tool == NULL) {
+        tool = axk_fc_param_string(params, "device");
+        action = axk_fc_param_string(params, "action");
+    }
+
+    if (tool != NULL && action != NULL) {
+        for (i = 0; i < sizeof(tools) / sizeof(tools[0]); i++) {
+            if (strcmp(tool, tools[i]) == 0) {
+                supported = 1;
+                break;
+            }
+        }
+
+        /* 灯在两种路径下都要补发（原在线灯分支没有动作通道）；
+         * 其他设备只在本地路径补发，MCP 路径由命令层发 mcp_set。 */
+        if (supported && (is_light || axk_voice_path_get() == AXK_VOICE_PATH_LOCAL)) {
+            axk_voice_cmd_publish_mcp(tool, action, cmd_id, false, 0);
+            printf("[BAIDU-RTC] [F]: local publish %s/%s\r\n", tool, action);
+        }
+    }
+
+    if (inner != NULL) {
+        cJSON_Delete(inner);
+    }
+    cJSON_Delete(root);
+}
+
 static void axk_client_onopen_static(void *websocket) {
     axk_websocket_client_t *client = (axk_websocket_client_t *)websocket;
     printf("[BAIDU-RTC] WS open, fd=%d\r\n", client->fd);
@@ -775,6 +909,10 @@ static void axk_client_onmessage_static(void *websocket, axk_ws_message_t *messa
                 printf("[BAIDU-RTC] [F]: json_len=%d (140≈full vol JSON)\r\n",
                        json_len);
 
+                /* 本地路径补发统一动作：预编译命令层在本地只更新状态/回执，
+                 * 不会发 mcp_set，需要这里驱动 M64 灯链并同步 CH32。 */
+                axk_fc_publish_local(json_start, (size_t)json_len);
+
                 /* 统一命令层优先：应用注册的回调自行解析并回执。
                  * 返回 true 表示已处理，跳过内置 adjust_volume/灯光分支。 */
                 if (s_axk_fc_handler != NULL &&
@@ -992,8 +1130,6 @@ static void axk_client_onmessage_static(void *websocket, axk_ws_message_t *messa
     }
     if (strstr(json_start, "turn_on_light")) {
         printf("[BAIDU-RTC] [F]: matched turn_on_light\r\n");
-        /* 走统一动作通道：本地路径驱动 M64 灯链，MCP 路径发 mcp_set 给 CH32 */
-        axk_voice_cmd_publish_mcp("light", "on", 2, false, 0);
         if (sid_buf[0]) {
             static char result_on[128];
             snprintf(result_on, sizeof(result_on),
@@ -1018,7 +1154,6 @@ static void axk_client_onmessage_static(void *websocket, axk_ws_message_t *messa
         }
     } else if (strstr(json_start, "turn_off_light")) {
         printf("[BAIDU-RTC] [F]: matched turn_off_light\r\n");
-        axk_voice_cmd_publish_mcp("light", "off", 3, false, 0);
         if (sid_buf[0]) {
             static char result_off[128];
             snprintf(result_off, sizeof(result_off),
