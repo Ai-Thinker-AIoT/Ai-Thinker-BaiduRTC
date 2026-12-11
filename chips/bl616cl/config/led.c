@@ -77,13 +77,17 @@ void axk_ws2812_init(void)
 {
     if (!s_led_init_done) {
         s_led_lock = xSemaphoreCreateMutex();
+        (void)axk_event_subscribe(AXK_EVENT_VOICE_CMD, led_voice_evt_cb, NULL);
+        s_led_init_done = 1;
+    }
+
+    /* WO 设备由 SDK 注册；若初始化时还没就绪，首次控制时再取一次 */
+    if (s_wo == NULL) {
         s_wo = bflb_device_get_by_name("wo");
         if (s_wo != NULL) {
             bflb_wo_init(s_wo, &s_wo_cfg);
             bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
         }
-        (void)axk_event_subscribe(AXK_EVENT_VOICE_CMD, led_voice_evt_cb, NULL);
-        s_led_init_done = 1;
     }
 }
 
