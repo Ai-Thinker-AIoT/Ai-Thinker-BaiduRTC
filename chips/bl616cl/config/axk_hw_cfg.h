@@ -69,11 +69,12 @@
 #define AXK_HW_PIN_BEEP             22
 
 /* 扩展 I2C0：SHT30 温湿度传感器。
- * 官方 M64 SHT30 例程用 SDA=IO11、SCL=IO14；IO11 在扩展板 CN1 上为 NC，
- * IO13 是 7014 语音串口 RX，不能挪作 SHT30 SDA，否则离线语音和 I2C 冲突。 */
+ * 扩展板走线：SDA=IO15（CN1-28）、SCL=IO16（CN1-26）。
+ * IO13 是 7014 语音串口 RX，不能挪作 SHT30 SDA；IO12/IO13 保留给 7014。
+ * 官方例程的 IO11(SDA)/IO14(SCL) 仅作备用接法。 */
 #define AXK_HW_I2C0_PORT            0
-#define AXK_HW_I2C0_SDA_PIN         11
-#define AXK_HW_I2C0_SCL_PIN         14
+#define AXK_HW_I2C0_SDA_PIN         15
+#define AXK_HW_I2C0_SCL_PIN         16
 #define AXK_HW_I2C0_SPEED_HZ        400000
 
 /* 唤醒按键：按键接在网络 BOOT；该网络连接 IO36（Bootstrap），
