@@ -23,6 +23,7 @@
 #include "axk_hw_cfg.h"
 #include "axk_event.h"
 #include "axk_voice_cmd.h"
+#include "axk_pal/axk_pal_gpio.h"
 #include "bflb_mtimer.h"
 #include "bflb_wo.h"
 #include "led.h"
@@ -182,6 +183,27 @@ static void led_notify(uint8_t dev, uint8_t on)
 }
 
 /**
+ * @brief 短促蜂鸣反馈，与 CH32 的 2.7 kHz / 40 ms 提示音一致。
+ *
+ * 蜂鸣器经 U5 接到 M64 IO22，只在 M64 本地路径下响。
+ */
+static void led_beep_feedback(void)
+{
+    uint16_t i;
+
+    if (axk_voice_path_get() != AXK_VOICE_PATH_LOCAL) {
+        return;
+    }
+
+    for (i = 0; i < 100U; i++) {
+        axk_pal_gpio_set(AXK_HW_PIN_BEEP, 1);
+        bflb_mtimer_delay_us(185);
+        axk_pal_gpio_set(AXK_HW_PIN_BEEP, 0);
+        bflb_mtimer_delay_us(185);
+    }
+}
+
+/**
  * @brief 语音命令事件：本机接管时驱动对应 WS2812 像素并同步 CH32。
  */
 static void led_voice_evt_cb(axk_event_id_t id, const void *payload, void *arg)
@@ -206,6 +228,7 @@ static void led_voice_evt_cb(axk_event_id_t id, const void *payload, void *arg)
     }
 
     axk_led_set_device((uint8_t)dev, on);
+    led_beep_feedback();
 }
 
 /**
@@ -215,6 +238,8 @@ void axk_ws2812_init(void)
 {
     if (!s_led_init_done) {
         s_led_lock = xSemaphoreCreateMutex();
+        axk_pal_gpio_init(AXK_HW_PIN_BEEP, AXK_GPIO_DIR_OUTPUT);
+        axk_pal_gpio_set(AXK_HW_PIN_BEEP, 0);
         (void)axk_event_subscribe(AXK_EVENT_VOICE_CMD, led_voice_evt_cb, NULL);
         s_led_init_done = 1;
     }

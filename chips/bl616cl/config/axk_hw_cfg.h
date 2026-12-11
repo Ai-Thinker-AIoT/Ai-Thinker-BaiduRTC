@@ -64,6 +64,10 @@
  * R9 100 kΩ 上拉到 VIN5V。当前固件不采集，只登记引脚。 */
 #define AXK_HW_PIN_PWR_SRC          1
 
+/* 蜂鸣器：扩展板网络 M64_BEEP，IO22（CN1 第 12 脚），经 U5 → Q2 驱动。
+ * 只在 CH/M64 拨到 M64 侧时有效；CH32 侧由其 PB9 驱动同一蜂鸣器。 */
+#define AXK_HW_PIN_BEEP             22
+
 /* 唤醒按键：按键接在网络 BOOT；该网络连接 IO36（Bootstrap），
  * 上电瞬间高电平进入烧录模式。IO36 模组脚默认 NC，走模组背部测试点。 */
 
