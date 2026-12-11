@@ -96,6 +96,9 @@ static const axk_voic_entry_t s_sys_voic_table[] = {
       sizeof(factory_fail_opus) },                                       /* 50: 恢复出厂失败 */
 };
 
+/* 由 led.c 实现：初始化 WO/WS2812 并订阅语音命令事件 */
+void axk_ws2812_init(void);
+
 /**
  * @brief 芯片参考配置初始化：注入系统语音资源表并初始化状态指示灯。
  */
@@ -104,6 +107,6 @@ int axk_chip_init(void)
     axk_audio_set_voic_table(s_sys_voic_table,
                              (int)(sizeof(s_sys_voic_table) /
                                    sizeof(s_sys_voic_table[0])));
-    axk_pal_gpio_init(AXK_HW_PIN_LED_STATUS, AXK_GPIO_DIR_OUTPUT);
+    axk_ws2812_init();
     return 0;
 }
