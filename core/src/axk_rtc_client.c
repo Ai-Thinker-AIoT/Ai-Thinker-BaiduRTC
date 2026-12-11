@@ -30,6 +30,7 @@
 #include "axk_rtc_protocol.h"
 #include "axk_rtc_volume.h"
 #include "axk_websocket_client.h"
+#include "axk_voice_cmd.h"
 
 
 /* --- 平台相关外部变量声明（来自 axk_rtc_hw.h）--- */
@@ -991,6 +992,8 @@ static void axk_client_onmessage_static(void *websocket, axk_ws_message_t *messa
     }
     if (strstr(json_start, "turn_on_light")) {
         printf("[BAIDU-RTC] [F]: matched turn_on_light\r\n");
+        /* 走统一动作通道：本地路径驱动 M64 灯链，MCP 路径发 mcp_set 给 CH32 */
+        axk_voice_cmd_publish_mcp("light", "on", 2, false, 0);
         if (sid_buf[0]) {
             static char result_on[128];
             snprintf(result_on, sizeof(result_on),
@@ -1015,6 +1018,7 @@ static void axk_client_onmessage_static(void *websocket, axk_ws_message_t *messa
         }
     } else if (strstr(json_start, "turn_off_light")) {
         printf("[BAIDU-RTC] [F]: matched turn_off_light\r\n");
+        axk_voice_cmd_publish_mcp("light", "off", 3, false, 0);
         if (sid_buf[0]) {
             static char result_off[128];
             snprintf(result_off, sizeof(result_off),
