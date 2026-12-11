@@ -145,9 +145,9 @@ static void led_send_prefix(uint8_t last_pixel)
         uint32_t rgb = 0;
 
         if (s_pixel_on[p]) {
-            uint8_t r = (uint8_t)(((uint16_t)s_led_rgb[dev][0] * s_level) / 16U);
-            uint8_t g = (uint8_t)(((uint16_t)s_led_rgb[dev][1] * s_level) / 16U);
-            uint8_t b = (uint8_t)(((uint16_t)s_led_rgb[dev][2] * s_level) / 16U);
+            uint8_t r = (uint8_t)(((uint16_t)s_led_rgb[dev][0] * s_level) / 8U);
+            uint8_t g = (uint8_t)(((uint16_t)s_led_rgb[dev][1] * s_level) / 8U);
+            uint8_t b = (uint8_t)(((uint16_t)s_led_rgb[dev][2] * s_level) / 8U);
 
             rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
         }
