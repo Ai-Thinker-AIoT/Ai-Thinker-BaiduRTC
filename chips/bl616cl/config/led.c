@@ -5,8 +5,8 @@
  * @date      2026-09-15
  * @version   1.1.0
  *
- * 状态指示灯接底板网络 SPKLED（M64P GPIO23 / M64L GPIO21）。在
- * AiPi-PalChatV3-IoT 扩展板上该网络是 8 颗 WS2812 链的数据线。
+ * WS2812 数据接扩展板网络 M64_RGB（IO17 / CN1-24）。M64P 的状态灯
+ * IO23 继续留给 OTA/状态指示，不再与灯链数据线共用。
  *
  * WS2812 只能单向写：要更新第 N 颗，必须把 0..N 的数据一起发出去，
  * N 之后的像素会保持原锁存状态。因此本文件维护一份 8 像素影子状态，
@@ -135,7 +135,7 @@ static int8_t led_tool_to_dev(const char *tool)
  */
 static void led_send_prefix(uint8_t last_pixel)
 {
-    uint16_t bit = (uint16_t)(1U << (AXK_HW_PIN_LED_STATUS % 16));
+    uint16_t bit = (uint16_t)(1U << (AXK_HW_PIN_RGB % 16));
     uint16_t n = 0;
     uint8_t p;
     uint8_t j;
@@ -253,7 +253,7 @@ void axk_ws2812_init(void)
         s_wo = bflb_device_get_by_name("wo");
         if (s_wo != NULL) {
             bflb_wo_init(s_wo, &s_wo_cfg);
-            bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
+            bflb_wo_pin_init(s_wo, AXK_HW_PIN_RGB, WO_MODE_WRITE);
         }
     }
 }
@@ -286,7 +286,7 @@ uint8_t axk_led_set_device(uint8_t dev, uint8_t on)
     changed = (s_pixel_on[pixel] != (on ? 1U : 0U)) ? 1U : 0U;
 
     if (changed) {
-        bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
+        bflb_wo_pin_init(s_wo, AXK_HW_PIN_RGB, WO_MODE_WRITE);
         s_pixel_on[pixel] = on ? 1U : 0U;
         led_send_prefix(pixel);
         led_notify(dev, on ? 1U : 0U);
@@ -325,7 +325,7 @@ void axk_led_set_mask(uint8_t mask, uint8_t level)
     }
 
     /* 整链重发一次，保证物理灯与屏幕状态一致 */
-    bflb_wo_pin_init(s_wo, AXK_HW_PIN_LED_STATUS, WO_MODE_WRITE);
+    bflb_wo_pin_init(s_wo, AXK_HW_PIN_RGB, WO_MODE_WRITE);
     led_send_prefix(AXK_LED_COUNT - 1U);
 
     if (s_led_lock != NULL) {

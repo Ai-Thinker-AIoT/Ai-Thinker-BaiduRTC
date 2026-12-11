@@ -64,6 +64,10 @@
  * R9 100 kΩ 上拉到 VIN5V。当前固件不采集，只登记引脚。 */
 #define AXK_HW_PIN_PWR_SRC          1
 
+/* WS2812 RGB 数据：扩展板网络 M64_RGB，IO17（CN1 第 24 脚）。
+ * 与 M64P 状态灯 IO23 分开，避免 OTA/状态灯闪灯时干扰 WS2812 数据。 */
+#define AXK_HW_PIN_RGB              17
+
 /* 蜂鸣器：扩展板网络 M64_BEEP，IO22（CN1 第 12 脚），经 U5 → Q2 驱动。
  * 只在 CH/M64 拨到 M64 侧时有效；CH32 侧由其 PB9 驱动同一蜂鸣器。 */
 #define AXK_HW_PIN_BEEP             22
